@@ -1,0 +1,38 @@
+# Données et sorties lourdes : jamais dans Git
+data/**
+!data/**/
+!data/**/.gitkeep
+outputs/**
+!outputs/**/
+!outputs/**/.gitkeep
+*.tif
+*.tiff
+*.jp2
+*.SAFE/
+*.zip
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Suivi d'expériences
+mlruns/
+mlartifacts/
+wandb/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+*.egg-info/
+
+# Secrets
+.env
+kaggle.json
+
+# Outils
+graphify-out/
+.github/modernize/.runtime/
+.DS_Store

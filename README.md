@@ -1,0 +1,60 @@
+# 🔥 Firetrace
+
+**Détecter, séparer, classer et mesurer plusieurs zones de feu dans une même image satellite.**
+
+Firetrace segmente les zones brûlées sur des images Sentinel-2, isole chaque zone, lui attribue une sévérité
+(faible / modérée / forte, via le dNBR) et calcule sa surface en hectares avec un intervalle de confiance.
+
+*Sujet 18 : Image Segmentation & Object Area Measurement.*
+
+**Auteurs :** Alae Lahbichi, Haythame Benladoul
+
+- Problématique et objectifs chiffrés : [docs/problematique.md](docs/problematique.md)
+- Pipeline détaillé : `Sujet18_Segmentation_Mesure_Surface_Pipeline_Complet.pdf`
+- Phases et étapes : `Sujet18_Phases_et_Etapes_du_Projet.pdf`
+
+## Installation
+
+```bash
+# 1. uv (gestionnaire d'environnement rapide) : https://docs.astral.sh/uv/
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# 2. Environnement Python 3.11 + dépendances + paquet du projet en mode éditable
+uv venv --python 3.11 .venv
+source .venv/bin/activate          # Windows : .venv\Scripts\activate
+uv pip install -r requirements.txt -e .
+
+# 3. Vérification
+python scripts/check_env.py
+pytest
+python scripts/smoke_mlflow.py
+mlflow ui --backend-store-uri sqlite:///outputs/mlflow.db   # http://127.0.0.1:5000
+```
+
+Versions exactes testées (macOS M3, 13/12/2026) : `uv pip install -r requirements.lock -e .`
+
+Sans uv : `python3.11 -m venv .venv && pip install -r requirements.txt -e .`
+
+## Arborescence
+
+```
+configs/          paramètres (base.yaml) : bandes, tuiles, objectifs chiffrés
+data/raw/         données téléchargées, jamais modifiées        (hors Git)
+data/interim/     données prétraitées intermédiaires            (hors Git)
+data/processed/   tuiles prêtes pour l'entraînement             (hors Git)
+data/reference/   périmètres officiels (EFFIS, CAL FIRE, MTBS)  (hors Git)
+src/firetrace/    code du projet (importable : `from firetrace import ...`)
+scripts/          scripts lancés en ligne de commande
+notebooks/        exploration (01_exploration.ipynb, ...)
+outputs/          figures, modèles, rapports                    (hors Git)
+docs/             documentation du projet
+tests/            tests pytest
+```
+
+## Règles de travail
+
+1. Ni données ni poids de modèle dans Git (voir `.gitignore`).
+2. Une branche par phase (`phase1-acquisition`, `phase3-pretraitement`...), fusionnée dans `main` quand la phase est terminée.
+3. Tout paramètre va dans `configs/`, pas en dur dans le code.
+4. Chaque entraînement est enregistré dans MLflow (paramètres, métriques, commit).
+5. Graine fixe (`seed: 42`) ; le découpage train/val/test se fait **par incendie**.

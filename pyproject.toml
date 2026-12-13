@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "firetrace"
+version = "0.1.0"
+description = "Firetrace : détection, séparation, classification par sévérité et mesure de surface des zones de feu sur images satellite"
+requires-python = ">=3.10"
+authors = [{ name = "Alae Lahbichi" }, { name = "Haythame Benladoul" }]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

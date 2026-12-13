@@ -1,0 +1,34 @@
+# Configuration commune du projet (Sujet 18)
+project: firetrace
+seed: 42
+
+paths:
+  raw: data/raw
+  interim: data/interim
+  processed: data/processed
+  reference: data/reference
+  outputs: outputs
+  mlflow_db: outputs/mlflow.db   # suivi MLflow (SQLite)
+
+data:
+  sensor: sentinel2_l2a
+  bands: [B02, B03, B04, B08, B8A, B11, B12]
+  pixel_size_m: 20          # résolution de travail (CaBuAr = 20 m)
+  tile_size: 256
+  tile_overlap: 32
+  max_invalid_fraction: 0.60
+  split: {train: 0.70, val: 0.15, test: 0.15, group_by: fire_id}
+
+# Objectifs chiffrés (validés le 13/12/2026)
+targets:
+  segmentation_iou: 0.75
+  zone_detection_rate: 0.85    # zones réelles retrouvées comme zones distinctes
+  severity_accuracy: 0.80      # sévérité correcte par zone
+  area_abs_error_pct: 10.0     # erreur de surface par zone
+
+severity:                      # classes dNBR (Key & Benson)
+  faible: [0.10, 0.27]
+  moderee: [0.27, 0.66]
+  forte: [0.66, 2.0]
+
+device: auto                 # auto -> cuda, sinon mps (Mac M-series), sinon cpu
