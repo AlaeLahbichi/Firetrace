@@ -12,7 +12,7 @@ paths:
 
 data:
   sensor: sentinel2_l2a
-  bands: [B02, B03, B04, B08, B8A, B11, B12]
+  bands: [B02, B03, B04, B8A, B11, B12]   # 6 bandes communes à CaBuAr et HLS
   pixel_size_m: 20          # résolution de travail (CaBuAr = 20 m)
   tile_size: 256
   tile_overlap: 32

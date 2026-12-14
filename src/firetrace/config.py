@@ -4,8 +4,12 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+# Clés API (Kaggle...) lues depuis .env à la racine du projet, sans écraser les variables déjà définies.
+load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 
 def load_config(path: str | Path = "configs/base.yaml") -> dict[str, Any]:

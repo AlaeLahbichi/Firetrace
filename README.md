@@ -35,6 +35,17 @@ Versions exactes testées (macOS M3, 13/12/2026) : `uv pip install -r requiremen
 
 Sans uv : `python3.11 -m venv .venv && pip install -r requirements.txt -e .`
 
+## Données (phase 1)
+
+```bash
+cp .env.example .env                          # puis renseigner KAGGLE_USERNAME / KAGGLE_KEY
+python scripts/download_data.py hls cabuar kaggle   # ≈ 11 Go
+python scripts/download_demo.py               # scènes Sentinel-2 Gironde 2022 (avant / après)
+python scripts/inventory.py                   # compte et vérifie les données
+```
+
+Fiches des sources : [docs/datasets.md](docs/datasets.md).
+
 ## Arborescence
 
 ```

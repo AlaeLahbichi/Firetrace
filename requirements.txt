@@ -7,6 +7,7 @@ scikit-image>=0.22
 opencv-python-headless>=4.9
 pyyaml>=6.0
 tqdm>=4.66
+python-dotenv>=1.0       # lit les clés API du fichier .env
 
 # --- Géospatial ---
 rasterio>=1.3
@@ -23,6 +24,8 @@ albumentations>=1.4
 
 # --- Données distantes ---
 huggingface_hub>=0.23
+pystac-client>=0.8       # recherche de scènes Sentinel-2 (Planetary Computer)
+planetary-computer>=1.0
 kaggle>=1.6
 
 # --- Suivi, visualisation, app ---
