@@ -46,6 +46,14 @@ python scripts/inventory.py                   # compte et vérifie les données
 
 Fiches des sources : [docs/datasets.md](docs/datasets.md).
 
+## Contrôle qualité (phase 2)
+
+```bash
+python scripts/eda.py                         # statistiques, figures, liste des tuiles écartées (~3 min)
+```
+
+Résultats et décisions : [docs/rapport_qualite.md](docs/rapport_qualite.md) ; notebook : `notebooks/01_exploration.ipynb` (noyau « Python (firetrace) »).
+
 ## Arborescence
 
 ```

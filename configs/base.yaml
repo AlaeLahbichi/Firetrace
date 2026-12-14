@@ -19,6 +19,14 @@ data:
   max_invalid_fraction: 0.60
   split: {train: 0.70, val: 0.15, test: 0.15, group_by: fire_id}
 
+# Contrôle qualité (phase 2) : tuiles écartées, voir docs/rapport_qualite.md
+quality:
+  exclude_cabuar_codes: [3, 4, 7, 9, 12, 13]  # décalé, faux, trop de nuages, neige sur le brûlé, hors données
+  max_cloud_pct: 20                           # nuages estimés sur la tuile
+  max_invalid_pct: 60                         # pixels sans donnée
+  shift_min_gain: 1.10                        # décalage masque/image détecté (1 à 4 px) si gain > 10 %
+  apply_to_test: false                        # le jeu de test officiel (ChaBuD) n'est jamais filtré
+
 # Objectifs chiffrés (validés le 13/12/2026)
 targets:
   segmentation_iou: 0.75
