@@ -54,6 +54,22 @@ python scripts/eda.py                         # statistiques, figures, images é
 
 Résultats et décisions : [docs/rapport_qualite.md](docs/rapport_qualite.md) ; notebook : `notebooks/01_exploration.ipynb` (noyau « Python (firetrace) »).
 
+## Prétraitement et jeux d'entraînement (phases 3 et 4)
+
+```bash
+python scripts/build_dataset.py               # images prétraitées, tuiles, splits, stats.json, planche (~15 min, 11 Go)
+```
+
+```python
+from torch.utils.data import DataLoader
+from firetrace.data.dataset import CemsTiles, make_sampler
+train = CemsTiles("train")                    # 19 canaux normalisés + masque, sévérité, validité ; augmentations
+loader = DataLoader(train, batch_size=16, sampler=make_sampler(train), num_workers=4)
+```
+
+Choix et résultats : [docs/pretraitement.md](docs/pretraitement.md). Fonction unique de prétraitement (entraînement et
+inférence) : `firetrace.preprocess.preprocess`.
+
 ## Arborescence
 
 ```
