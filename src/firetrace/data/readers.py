@@ -1,116 +1,124 @@
-"""Lecteurs communs : chaque source est rendue dans le même format.
+"""Lecteurs des deux sources du projet, une par modèle.
 
-Chaque échantillon est un dict :
+Modèle A (satellite, zones brûlées) : Wildfires-CEMS + image avant feu (scripts/download_cems_pre.py).
     id, source, fire_id, group, split, date, pixel_size_m,
-    post   : (6, H, W) float32, réflectance 0-1, bandes B02 B03 B04 B8A B11 B12
-    pre    : idem ou None (image avant le feu, CaBuAr seulement)
-    mask   : (H, W) int8 : 1 brûlé, 0 non brûlé, -1 sans donnée
-    comments : codes qualité CaBuAr (liste d'entiers) ou []
+    post     : (6, H, W) float32, réflectance 0-1, bandes B02 B03 B04 B8A B11 B12
+    pre      : idem ou None (image avant feu, même grille)
+    mask     : (H, W) int8 : 1 brûlé, 0 non brûlé, -1 sans donnée
+    severity : (H, W) int8 0 non brûlé / 1 faible / 2 modérée / 3 forte, ou None
+    cloud    : (H, W) int8 1 = nuage ou ombre (CloudSen12) ; pre_clear : 1 = pixel clair avant feu (SCL)
+
+Modèle B (photos terrain, flammes) : Fire Segmentation (Hugging Face).
+    id, source, split, image (H, W, 3) uint8 RGB, mask (H, W) uint8 1 = flamme, n_instances
 """
 
 from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
 from firetrace import load_config
 
 RAW = Path(load_config()["paths"]["raw"])
 BANDS = ["B02", "B03", "B04", "B8A", "B11", "B12"]
 
-# CaBuAr : 12 bandes L2A dans cet ordre -> indices des 6 bandes communes
-CABUAR_ALL = ["B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B8A", "B09", "B11", "B12"]
-CABUAR_IDX = [CABUAR_ALL.index(b) for b in BANDS]  # [1, 2, 3, 8, 10, 11]
+# Sentinel-2 L2A, 12 bandes dans cet ordre -> indices des 6 bandes utiles
+S2_ALL = ["B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B8A", "B09", "B11", "B12"]
+S2_IDX = [S2_ALL.index(b) for b in BANDS]  # [1, 2, 3, 8, 10, 11]
 
-# Codes de contrôle manuel (article CaBuAr, tableau II) ; -1 non documenté = sans commentaire
-CABUAR_COMMENTS = {
-    0: "zone touchée dans la partie incomplète", 1: "image incomplète", 2: "petite zone brûlée",
-    3: "masque légèrement décalé", 4: "masque totalement faux", 5: "zone brûlée étendue",
-    6: "nuages sur la zone brûlée", 7: "trop de nuages sur l'image", 8: "feu en cours",
-    9: "neige sur la zone brûlée", 10: "masque plus petit que la zone brûlée",
-    11: "masque plus grand que la zone brûlée", 12: "masque dans la zone sans données",
-    13: "masque en partie hors de la zone",
-}
+# GRA (dégâts Copernicus EMS) : 0 aucun, 1 négligeable, 2 modéré, 3 fort, 4 détruit ; autre valeur = inconnu
+# -> severity : 1 faible, 2 modérée, 3 forte (échelle visuelle des dégâts, pas les seuils dNBR)
+GRA_TO_SEVERITY = np.array([0, 1, 2, 3, 3], dtype=np.int8)
+SCL_BAD = [0, 1, 3, 8, 9, 10, 11]  # sans donnée, saturé, ombre, nuages, cirrus, neige
 
 
-# ----------------------------------------------------------------------------- HLS Burn Scars
-def _hls_meta(path: Path) -> dict:
-    # subsetted_512x512_HLS.S30.T10SEH.2018245.v1.4_merged.tif
-    parts = path.name.split(".")
-    tile, yday = parts[2], parts[3]
-    date = pd.to_datetime(yday, format="%Y%j").date().isoformat()
-    return {"region": tile, "date": date, "group": f"{tile}_{yday[:4]}"}
+# ----------------------------------------------------------------------------- Modèle A : Wildfires-CEMS
+def _deg_to_m(transform, lat: float) -> float:
+    """Taille moyenne d'un pixel en mètres pour une grille en degrés."""
+    dx = abs(transform.a) * 111_320 * np.cos(np.radians(lat))
+    dy = abs(transform.e) * 110_540
+    return float(np.sqrt(dx * dy))
 
 
-def iter_hls(splits: tuple[str, ...] = ("training", "validation")) -> Iterator[dict]:
+def iter_cems(splits: tuple[str, ...] = ("train", "val", "test"), with_pre: bool = True) -> Iterator[dict]:
+    import json
+
     import rasterio
 
-    root = RAW / "hls_burn_scars"
+    root = RAW / "wildfires_cems"
     for split in splits:
-        for img_path in sorted((root / split).glob("*_merged.tif")):
-            mask_path = img_path.with_name(img_path.name.replace("_merged.tif", ".mask.tif"))
+        for img_path in sorted((root / split).rglob("*_S2L2A.tif")):
+            stem = img_path.name[: -len("_S2L2A.tif")]  # EMSR378_AOI01_01
+
+            def read(suffix: str) -> np.ndarray | None:
+                p = img_path.with_name(f"{stem}_{suffix}.tif")
+                if not p.exists():
+                    return None
+                with rasterio.open(p) as src:
+                    return src.read(1)
+
             with rasterio.open(img_path) as src:
-                post = src.read().astype(np.float32)
-            with rasterio.open(mask_path) as src:
-                mask = src.read(1).astype(np.int8)
-            meta = _hls_meta(img_path)
+                post = np.nan_to_num(src.read(), nan=0).astype(np.float32)[S2_IDX].clip(0, None)
+                lat = (src.bounds.top + src.bounds.bottom) / 2
+                pixel_m = _deg_to_m(src.transform, lat)
+            mask = (read("DEL") > 0).astype(np.int8)
+            mask[(post == 0).all(axis=0)] = -1
+            gra = read("GRA")
+            severity = None
+            if gra is not None and 0 < gra.max() <= 4:
+                severity = GRA_TO_SEVERITY[gra]
+                severity[mask == -1] = 0
+            cm = read("CM")
+
+            pre, pre_clear, pre_date = None, None, None
+            pre_path = img_path.with_name(f"{stem}_PRE.tif")
+            if with_pre and pre_path.exists():
+                with rasterio.open(pre_path) as src:
+                    a = src.read()
+                pre = a[:6].astype(np.float32) / 10000.0
+                pre_clear = (~np.isin(a[6], SCL_BAD)).astype(np.int8)
+                pre_date = json.loads(pre_path.with_suffix(".json").read_text()).get("pre_date")
+
+            date = None
+            meta = img_path.with_suffix(".json")
+            if meta.exists():
+                acq = json.loads(meta.read_text()).get("payload", {}).get("acquisition_date") or [None]
+                date = acq[0][:10].replace("/", "-") if acq[0] else None
             yield {
-                "id": img_path.name.replace("_merged.tif", ""), "source": "hls", "fire_id": None,
-                "group": meta["group"], "region": meta["region"], "split": split, "date": meta["date"],
-                "pixel_size_m": 30.0, "post": post, "pre": None, "mask": mask, "comments": [],
+                "id": stem, "source": "cems", "fire_id": stem.rsplit("_", 1)[0], "group": stem.split("_")[0],
+                "region": "Europe (CEMS)", "split": split, "date": date, "pre_date": pre_date,
+                "pixel_size_m": round(pixel_m, 2), "post": post, "pre": pre, "pre_clear": pre_clear,
+                "mask": mask, "severity": severity, "cloud": None if cm is None else (cm > 0).astype(np.int8),
             }
 
 
-# ----------------------------------------------------------------------------- CaBuAr
-def _cabuar_scene_info() -> pd.DataFrame:
-    """Par (uuid, post) : date, baseline de traitement et offset à appliquer."""
-    m = pd.read_parquet(RAW / "cabuar" / "metadata.parquet", columns=["uuid", "name", "timestamp", "post"])
-    m = m.drop_duplicates(["uuid", "post"]).copy()
-    m["baseline"] = m["name"].str.extract(r"_N(\d{4})_")[0].astype(int)
-    m["offset"] = np.where(m["baseline"] >= 400, -1000, 0)  # baseline >= 04.00 : réflectance = (DN - 1000) / 1e4
-    return m.set_index(["uuid", "post"])
+# ----------------------------------------------------------------------------- Modèle B : photos de feu
+def _polygons_to_mask(label: Path, h: int, w: int) -> tuple[np.ndarray, int]:
+    """Étiquettes YOLO-seg (« classe x1 y1 x2 y2 ... » normalisés) -> masque binaire."""
+    import cv2
+
+    mask = np.zeros((h, w), np.uint8)
+    n = 0
+    if label.exists():
+        for line in label.read_text().split("\n"):
+            v = line.split()
+            if len(v) < 7:
+                continue
+            pts = np.array(v[1:], np.float32).reshape(-1, 2) * [w, h]
+            cv2.fillPoly(mask, [np.round(pts).astype(np.int32)], 1)
+            n += 1
+    return mask, n
 
 
-def _to_reflectance(dn: np.ndarray, offset: int) -> np.ndarray:
-    """(H, W, 12) uint16 -> (6, H, W) float32 réflectance ; DN = 0 reste 0 (sans donnée)."""
-    x = dn[..., CABUAR_IDX].astype(np.float32)
-    nodata = x == 0
-    x = np.clip((x + offset) / 10000.0, 0, None)
-    x[nodata] = 0
-    return np.moveaxis(x, -1, 0)
+def iter_fire_photos(splits: tuple[str, ...] = ("train", "val")) -> Iterator[dict]:
+    from PIL import Image
 
-
-def iter_cabuar(files: tuple[str, ...] = ("512x512.hdf5", "chabud_test.h5")) -> Iterator[dict]:
-    import h5py
-    import hdf5plugin  # noqa: F401 - décompression BZip2
-
-    info = _cabuar_scene_info()
-    for fname in files:
-        with h5py.File(RAW / "cabuar" / "raw" / "patched" / fname, "r") as f:
-            for key in f.keys():
-                g = f[key]
-                uuid = key.rsplit("_", 1)[0]
-
-                def scene(post: bool):
-                    try:
-                        return info.loc[(uuid, post)]
-                    except KeyError:
-                        return None
-
-                s_post, s_pre = scene(True), scene(False)
-                mask = (g["mask"][..., 0] > 0).astype(np.int8)
-                post = _to_reflectance(g["post_fire"][...], int(s_post["offset"]) if s_post is not None else 0)
-                pre = None
-                if "pre_fire" in g:
-                    pre = _to_reflectance(g["pre_fire"][...], int(s_pre["offset"]) if s_pre is not None else 0)
-                nodata = (post == 0).all(axis=0)
-                mask[nodata] = -1
-                comments = [int(c) for c in np.atleast_1d(g.attrs.get("comments", [-1])) if int(c) >= 0]
-                yield {
-                    "id": key, "source": "cabuar" if fname.startswith("512") else "cabuar_test",
-                    "fire_id": uuid, "group": uuid, "region": "California", "split": str(g.attrs.get("fold")),
-                    "date": None if s_post is None else str(s_post["timestamp"])[:10],
-                    "baseline_post": None if s_post is None else int(s_post["baseline"]),
-                    "pixel_size_m": 20.0, "post": post, "pre": pre, "mask": mask, "comments": comments,
-                }
+    root = RAW / "fire_photos"
+    for split in splits:
+        for img_path in sorted((root / "images" / split).iterdir()):
+            if img_path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".bmp", ".webp"}:
+                continue
+            image = np.asarray(Image.open(img_path).convert("RGB"))
+            mask, n = _polygons_to_mask(root / "labels" / split / f"{img_path.stem}.txt", *image.shape[:2])
+            yield {"id": img_path.stem, "source": "fire_photos", "split": split, "path": str(img_path),
+                   "image": image, "mask": mask, "n_instances": n}

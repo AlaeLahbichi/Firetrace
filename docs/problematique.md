@@ -11,9 +11,19 @@
    (seuils de Key & Benson).
 4. **Mesurer** : calculer la surface de chaque zone en hectares, avec sa marge d'erreur.
 
-**Hors périmètre** : détection des feux en cours, prédiction du risque d'incendie.
+**Volet B (ajouté le 14/12/2026)** : un second modèle, séparé, **segmente les flammes** sur une photo prise au sol
+(téléphone, à proximité d'un feu en cours). Il produit un masque du feu sur la photo ; pas de surface en hectares
+ni de sévérité, faute d'échelle connue sur une photo.
 
-## Objectifs chiffrés (jeu de test, incendies jamais vus)
+| | Modèle A (satellite) | Modèle B (photo au sol) |
+|---|---|---|
+| Ce qui est segmenté | zones **brûlées** (après le feu) | **flammes** (feu en cours) |
+| Source unique | Wildfires-CEMS + image avant feu | Fire Segmentation (Hugging Face) |
+| Sorties | zones séparées, sévérité, surface (ha) | masque des flammes, part de l'image en feu |
+
+**Hors périmètre** : prédiction du risque d'incendie, détection par boîtes (on fait de la segmentation).
+
+## Objectifs chiffrés du modèle A (jeu de test, incendies jamais vus)
 
 Repris dans `configs/base.yaml`, section `targets`.
 
@@ -30,3 +40,5 @@ Repris dans `configs/base.yaml`, section `targets`.
 | Date | Décision |
 |---|---|
 | 13/12/2026 | Problématique multi-zones validée, classification par sévérité (dNBR) |
+| 14/12/2026 | Une seule source par modèle, propre et homogène : Wildfires-CEMS (A) ; HLS, CaBuAr, Burn Intensity et Kaggle abandonnés |
+| 14/12/2026 | Ajout du modèle B : segmentation des flammes sur photos prises au sol, modèle séparé |

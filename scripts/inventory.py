@@ -1,8 +1,8 @@
-"""Phase 1 / 2 : inventaire réel des données téléchargées.
+"""Inventaire réel des deux sources téléchargées (modèle A : CEMS, modèle B : photos de feu).
 
     python scripts/inventory.py
 
-Compte les images de chaque source, vérifie formes, types, bandes et masques,
+Compte les images, vérifie formes, splits et masques,
 puis écrit outputs/reports/inventory.json et docs/inventaire.md.
 """
 
@@ -18,87 +18,53 @@ CFG = load_config()
 RAW = Path(CFG["paths"]["raw"])
 
 
-def inventory_hls() -> dict | None:
+def _tiles(h: int, w: int, tile: int = 256) -> int:
+    """Nombre de tuiles d'entraînement tile x tile sans recouvrement (bords complétés)."""
+    return int(np.ceil(h / tile) * np.ceil(w / tile))
+
+
+def inventory_cems() -> dict | None:
     import rasterio
-    from pyproj import CRS
 
-    root = RAW / "hls_burn_scars"
-    scenes = sorted(root.rglob("*_merged.tif"))
-    if not scenes:
-        return None
-    masks = sorted(p for p in root.rglob("*.tif") if "mask" in p.name.lower())
-    splits = Counter(p.parent.name for p in scenes)
-
-    with rasterio.open(scenes[0]) as src:
-        meta = {"bands": src.count, "shape": [src.height, src.width], "dtype": src.dtypes[0],
-                "crs": f"EPSG:{src.crs.to_epsg()}" if src.crs.to_epsg() else CRS.from_wkt(src.crs.to_wkt()).name,
-"pixel_size_m": round(abs(src.transform.a), 2), "nodata": src.nodata}
-        img = src.read()
-
-    values = Counter()
-    burned_frac = []
-    for m in masks:
-        with rasterio.open(m) as src:
-            a = src.read(1)
-        u, c = np.unique(a, return_counts=True)
-        values.update(dict(zip(u.tolist(), c.tolist())))
-        valid = a >= 0
-        burned_frac.append(float((a == 1).sum() / max(valid.sum(), 1)))
-    total = sum(values.values())
-    return {
-        "scenes": len(scenes), "masks": len(masks), "splits": dict(splits), **meta,
-        "sample_range": [float(np.nanmin(img)), float(np.nanmax(img))],
-        "mask_values_pct": {str(k): round(100 * v / total, 2) for k, v in sorted(values.items())},
-        "scenes_without_burn": int(sum(f == 0 for f in burned_frac)),
-        "burned_frac_median_pct": round(100 * float(np.median(burned_frac)), 2),
-    }
-
-
-def inventory_cabuar() -> dict | None:
-    import h5py
-    import hdf5plugin  # noqa: F401 - indispensable : décompression BZip2
-
-    out = {}
-    for path in sorted((RAW / "cabuar").rglob("*.h*5")):
-        with h5py.File(path, "r") as f:
-            keys = list(f.keys())
-            first = f[keys[0]]
-            members = Counter()
-            fires, folds, burned = set(), Counter(), []
-            shapes = {}
-            for k in keys:
-                g = f[k]
-                if not isinstance(g, h5py.Group):
-                    continue
-                members.update(g.keys())
-                fires.add(k.rsplit("_", 1)[0])
-                folds[str(g.attrs.get("fold", "?"))] += 1
-                if "mask" in g:
-                    m = g["mask"][...]
-                    burned.append(float((m > 0).mean()))
-                for name in g.keys():
-                    shapes.setdefault(name, [list(g[name].shape), str(g[name].dtype)])
-            sample = first["post_fire"][...] if "post_fire" in first else None
-        out[path.name] = {
-            "patches": len(keys), "fires": len(fires), "with_pre_fire": members.get("pre_fire", 0),
-            "members": dict(members), "shapes_dtypes": shapes, "folds": dict(folds),
-            "sample_post_fire_range": None if sample is None else [float(sample.min()), float(sample.max())],
-            "burned_frac_median_pct": round(100 * float(np.median(burned)), 2) if burned else None,
-        }
-    return out or None
-
-
-def inventory_kaggle() -> dict | None:
-    from PIL import Image
-
-    root = RAW / "kaggle_wildfire"
-    imgs = [p for p in root.rglob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png"}]
+    root = RAW / "wildfires_cems"
+    imgs = sorted(root.rglob("*_S2L2A.tif"))
     if not imgs:
         return None
-    by = Counter((p.parent.parent.name, p.parent.name) for p in imgs)
-    sizes = Counter(Image.open(p).size for p in imgs[:200])
-    return {"images": len(imgs), "split_class": {f"{s}/{c}": n for (s, c), n in sorted(by.items())},
-            "sizes_sample": {f"{w}x{h}": n for (w, h), n in sizes.items()}}
+    splits, tiles, acts, burned = Counter(), 0, set(), []
+    with_gra = 0
+    for p in imgs:
+        splits[p.relative_to(root).parts[0]] += 1
+        acts.add(p.name.split("_")[0])
+        with rasterio.open(p) as src:
+            tiles += _tiles(src.height, src.width)
+        with rasterio.open(p.with_name(p.name.replace("_S2L2A", "_DEL"))) as src:
+            burned.append(float((src.read(1) > 0).mean()))
+        gra = p.with_name(p.name.replace("_S2L2A", "_GRA"))
+        if gra.exists():
+            with rasterio.open(gra) as src:
+                with_gra += int(0 < src.read(1).max() <= 4)
+    with_pre = sum(1 for p in imgs if p.with_name(p.name.replace("_S2L2A", "_PRE")).exists())
+    return {"images": len(imgs), "activations": len(acts), "splits": dict(splits), "with_severity": with_gra,
+            "with_pre_fire": with_pre,
+            "pixel_size_m": 10, "burned_frac_median_pct": round(100 * float(np.median(burned)), 2),
+            "tiles_256": tiles}
+
+
+def inventory_photos() -> dict | None:
+    from PIL import Image
+
+    root = RAW / "fire_photos"
+    imgs = [p for p in (root / "images").rglob("*") if p.is_file()] if (root / "images").exists() else []
+    if not imgs:
+        return None
+    splits = Counter(p.parent.name for p in imgs)
+    labels = [root / "labels" / p.parent.name / f"{p.stem}.txt" for p in imgs]
+    with_fire = sum(1 for lab in labels if lab.exists() and lab.read_text().strip())
+    sizes = [Image.open(p).size for p in imgs]
+    return {"photos": len(imgs), "splits": dict(splits), "with_fire": with_fire, "without_fire": len(imgs) - with_fire,
+            "formats": dict(Counter(p.suffix.lower() for p in imgs)),
+            "median_size": [int(np.median([w for w, _ in sizes])), int(np.median([h for _, h in sizes]))],
+            "labels": "polygones YOLO-seg générés automatiquement (YOLOv8 + SAM 2.1 ; règle HSV pour 219 photos)"}
 
 
 def to_markdown(inv: dict) -> str:
@@ -110,12 +76,11 @@ def to_markdown(inv: dict) -> str:
 
 def main() -> None:
     inv = {}
-    for name, fn in [("HLS Burn Scars", inventory_hls), ("CaBuAr", inventory_cabuar),
-                     ("Kaggle Wildfire", inventory_kaggle)]:
+    for name, fn in [("Modèle A - Wildfires-CEMS", inventory_cems), ("Modèle B - Fire Segmentation (photos)", inventory_photos)]:
         print(f"== {name}", flush=True)
         try:
             res = fn()
-        except Exception as exc:  # noqa: BLE001 - on signale sans bloquer les autres sources
+        except Exception as exc:  # noqa: BLE001 - on signale sans bloquer l'autre source
             res = {"erreur": repr(exc)}
         inv[name] = res if res is not None else "non téléchargé"
         print(json.dumps(inv[name], indent=2, ensure_ascii=False), flush=True)

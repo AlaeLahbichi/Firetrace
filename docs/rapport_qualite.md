@@ -1,110 +1,163 @@
 # Rapport qualité des données (phase 2)
 
-Généré à partir de `python scripts/eda.py` (≈ 3 min). Détails : `outputs/reports/eda_tiles.csv` (une ligne par tuile),
-`eda_band_stats.csv`, `eda_suspects.csv`, `exclusions.csv`, notebook `notebooks/01_exploration.ipynb`.
+Deux modèles, une source chacun (voir [datasets.md](datasets.md)) :
 
-## 1. Vue d'ensemble
+- **A** : Wildfires-CEMS et ses images avant feu, analysé par `python scripts/eda.py` (≈ 10 min).
+- **B** : photos Fire Segmentation, analysé par `python scripts/eda_photos.py` (≈ 10 s).
 
-| | HLS Burn Scars | CaBuAr | CaBuAr test (ChaBuD) |
-|---|---|---|---|
-| Tuiles 512×512 | 804 | 534 | 68 |
-| Groupes (incendies) | 608 (tuile MGRS + année) | 298 | 20 |
-| Avec image avant le feu | 0 | 356 | 68 |
-| Résolution | 30 m | 20 m | 20 m |
-| Pixels brûlés par tuile (médiane) | 4,1 % | **0,9 %** | 2,9 % |
-| Tuiles sans aucun pixel brûlé | 0 | 0 | 0 |
-| Pixels sans donnée (moyenne) | 0,6 % | 0,2 % | 0 % |
+Les deux analyses sont rassemblées dans `notebooks/01_exploration.ipynb`. Les fichiers détaillés sont dans
+`outputs/reports/` :
 
-**Bandes retenues** : B02, B03, B04, B8A, B11, B12 (communes aux deux sources).
+- modèle A : `eda_tiles.csv`, `eda_suspects.csv`, `exclusions.csv`, `eda_overlaps.csv`, `eda_severity.json` ;
+- modèle B : `photos_images.csv`, `photos_duplicates.csv`, `photos_exclusions.csv`.
 
-## 2. Constats
+---
 
-### 2.1 Valeurs des bandes
-![Histogrammes](img/eda/01_histogrammes_bandes.jpg)
+# A. Modèle A : Wildfires-CEMS (satellite)
 
-- HLS est déjà en réflectance, plafonnée à 1,0. CaBuAr, après conversion, a une **queue de valeurs claires beaucoup plus longue**
-  (p99,9 ≈ 0,95 dans le visible, maximum 1,8) : nuages, neige et sols nus très clairs, car CaBuAr n'a pas été trié à la main.
-- Pixels saturés : négligeables (0,07 % CaBuAr, 0 % HLS).
-- Les deux sources ont des distributions proches pour le gros des pixels (médianes quasi identiques) : la fusion est possible.
-- Version de traitement Sentinel-2 : seulement **9 tuiles CaBuAr en baseline 04.00** (offset −1000 à appliquer), le reste en 02.xx / 03.xx.
+## A.1 Vue d'ensemble
 
-### 2.2 Masques et zones brûlées
-![Masques](img/eda/02_masques_et_zones.jpg)
+| | train | val | test | total |
+|---|---|---|---|---|
+| Images | 281 | 53 | 99 | **433** (171 activations) |
+| Tuiles 256×256 utilisables | 7 490 | 1 566 | 2 764 | **11 820** (11 814 après exclusions) |
+| Pixels brûlés par image (médiane) | 18,2 % | 8,8 % | **4,1 %** | 13,4 % |
 
-- **Fort déséquilibre** : la moitié des tuiles CaBuAr ont moins de 1 % de pixels brûlés.
-- **Aucune tuile négative** : toutes les tuiles contiennent du brûlé. Les exemples sans feu viendront du découpage en 256×256.
-- **Tailles de zones très différentes** : HLS ne contient que de grands incendies (la plus grande zone de chaque tuile fait au moins
-  100 ha, car MTBS ne cartographie que les grands feux), alors que CaBuAr contient beaucoup de petites zones (dès 0,04 ha).
-  Les deux sources sont donc complémentaires. 78 zones font moins de 4 pixels.
-- 1,2 à 1,9 zone par tuile en moyenne : le cas « plusieurs zones dans la même image » existe déjà dans les données.
+| Indicateur | Valeur |
+|---|---|
+| Avec sévérité Copernicus (GRA) | 301 images |
+| Avec image avant feu | **427 / 433** ; les 6 manquantes n'ont aucune scène claire dans les 120 jours |
+| Zones brûlées par image (médiane) | 5 ; la plus grande fait 1 210 ha en médiane |
+| Images sans pixel brûlé | 18 : négatifs utiles, gardés |
+| Zones de moins de 4 pixels | 1 848 (moins de 0,04 ha chacune) |
 
-### 2.3 Qualité des images
+![Histogrammes des bandes](img/eda/01_histogrammes_bandes.jpg)
+![Masques et zones](img/eda/02_masques_et_zones.jpg)
+
+## A.2 Qualité des images
+
+- **Nuages** : 0,7 % en moyenne d'après le masque CloudSen12 fourni. Seule EMSR394 dépasse 20 % (24 %) ; elle est exclue.
+- **Bruit** : aucun bruit capteur mesurable. Les pixels aberrants isolés font 0,18 % en moyenne, le score de rayures vaut au plus 0,14, et aucune image n'a de neige.
+- **Décision** : pas de filtrage de bruit par défaut.
+- **Recouvrements entre splits** : 38 paires d'images se recouvrent entre train / val / test, mais une seule fois la même année (3 paires : EMSR226 / EMSR247, EMSR592 / EMSR619). Ce sont des feux différents au même endroit, donc pas une fuite de labels. On garde le découpage officiel.
+
 ![Qualité](img/eda/03_qualite.jpg)
 
-| Défaut | Constat | Conclusion |
+## A.3 Images avant feu : un premier passage faux, corrigé
+
+**Premier passage.** La règle était : « prendre la scène la plus récente où la zone brûlée est plus verte qu'après
+d'au moins 0,10 de NBR ». Sur la planche, plusieurs de ces images montraient déjà la brûlure, voire des flammes et
+de la fumée. Exemples :
+
+- EMSR601, feu du Karst (juillet 2022) : image « avant » du 24/07, alors que le feu brûlait depuis plusieurs jours ;
+- EMSR602.
+
+Cause : l'image après feu de Copernicus est prise pendant ou juste après le feu. Une scène prise quelques jours avant
+peut donc être postérieure au départ du feu. Copernicus ne publie pas la date de début de feu pour ces activations.
+
+**Nouvelle règle.** On mesure le gain de NBR de toutes les scènes claires des 120 jours précédents, et on garde la
+plus récente qui atteint 90 % du meilleur gain.
+
+| | 1er passage | règle corrigée |
 |---|---|---|
-| Bruit impulsionnel | 0,08 % (HLS), 0,57 % (CaBuAr) ; les valeurs fortes viennent de **montagnes enneigées** (fig. 7), pas du capteur | **pas de filtre médian systématique** |
-| Rayures | scores élevés = parcelles agricoles et routes en quadrillage, pas de défaut capteur (fig. 6) | **pas de correction des rayures** |
-| Nuages | HLS quasi sans nuages (tri manuel) ; CaBuAr : 8 tuiles > 20 % | masque de nuages + exclusion des tuiles > 20 % |
-| Neige | 23 tuiles CaBuAr et **15 / 68 tuiles du test** > 5 % de neige, 1 tuile HLS | masque de neige ; le test est plus enneigé que l'entraînement |
-| Saturation | négligeable | marquer, ne pas supprimer |
+| Images avec image avant feu | 420 | **427** |
+| Écart avant / après (médiane) | 12 jours | 22 jours |
+| dNBR médian, zone brûlée | 0,37 | **0,47** |
+| dNBR médian, hors zone brûlée | 0,01 | 0,02 |
+| Images dont la zone brûlée a un dNBR < 0,20 | 104 | **17** |
 
-![Bruit](img/eda/07_bruit_impulsionnel.jpg)
+Vérifications :
 
-### 2.4 Alignement et justesse des masques
+- **Alignement avant / après** : 328 images ont un décalage de 0 pixel et 91 un décalage de 1 pixel (10 m, la tolérance normale de Sentinel-2). 8 images ont 2 à 5 pixels, mais c'est une mesure peu fiable sur des scènes qui ont changé.
+- **Recalage** : inutile.
 
-- **Décalage masque / image** : recherche du décalage de ±5 pixels qui maximise la corrélation entre le masque et l'indice de brûlure
-  (dNBR si image avant, sinon −NBR). Un vrai décalage de 1 à 4 pixels n'est détecté que sur **13 tuiles** (10 CaBuAr, 3 HLS).
-  Les autres « décalages » au bord de la fenêtre correspondent à des tuiles où le masque et le NBR ne se ressemblent pas du tout.
-- **Masques peu cohérents avec le NBR** : 57 tuiles, surtout des zones minuscules ou enneigées.
-- **Codes de contrôle manuel CaBuAr** (article CaBuAr, tableau II) :
+**Limite restante.** Sur 32 images, le dNBR hors de la zone brûlée dépasse 0,20. L'image avant est plus ancienne
+(55 à 100 jours), et la végétation a séché ou les champs ont été moissonnés entre-temps (EMSR213, EMSR253, EMSR647).
+Le dNBR mélange donc feu et saison.
 
-| Code | Signification | Tuiles |
-|---|---|---|
-| 11 | masque plus grand que la zone brûlée | **282** |
-| 2 | petite zone brûlée | 140 |
-| 5 | zone brûlée étendue | 124 |
-| 0 | zone touchée dans la partie incomplète | 43 |
-| 6 | nuages sur la zone brûlée | 32 |
-| 9 | neige sur la zone brûlée | 19 |
-| 10 | masque plus petit que la zone brûlée | 19 |
-| 3 | masque légèrement décalé | 7 |
-| 7 | trop de nuages sur l'image | 5 |
-| 13 / 1 / 12 | masque hors zone / image incomplète / masque sans données | 4 / 4 / 1 |
+![Planche CEMS](img/eda/04_planche_cems.jpg)
 
-> **Point clé pour la mesure de surface** : près de la moitié des tuiles CaBuAr ont un masque **plus grand** que la zone réellement
-> brûlée (code 11). Les périmètres officiels englobent des îlots non brûlés. Comparer nos surfaces à ces masques mesure donc l'écart
-> au périmètre officiel, pas à la surface réellement brûlée. On rapportera l'erreur de surface **avec et sans** les tuiles code 11.
+## A.4 Justesse des masques
 
-![Suspects](img/eda/06_planche_suspects.jpg)
+- 6 images ont un masque qui ne colle pas bien au NBR : un décalage détecté ou une brûlure peu contrastée (EMSR207, EMSR214, EMSR250, EMSR647). EMSR214_AOI06_01 n'a pas d'image avant feu ; son décalage est mesuré contre le NBR seul, ce qui est moins fiable.
+- Ces images sont toutes dans le **test**, sauf EMSR647. Le test n'est jamais filtré. Elles sont listées dans `eda_suspects.csv` pour lire les résultats.
+- Le reste des masques suit bien les brûlures visibles.
 
-### 2.5 Groupes et fuite de données
+![Images suspectes](img/eda/05_planche_suspects.jpg)
 
-- **HLS : le découpage officiel train / validation fuit.** 83 groupes (même tuile MGRS, même année, donc souvent le même incendie)
-  ont des scènes des deux côtés. → On refait notre propre découpage **par groupe** en phase 4.
-- CaBuAr : les 5 folds sont propres (aucun incendie dans deux folds).
-- Dates : HLS 2018-02 → 2021-12, CaBuAr 2018-12 → 2022-01.
+## A.5 Sévérité : Copernicus contre les seuils dNBR
 
-### 2.6 Kaggle (classification)
+On compare les classes Copernicus (GRA) et les classes données par les seuils dNBR de Key & Benson. La comparaison porte sur les pixels brûlés clairs avant le feu.
 
-- 42 850 images 350×350, aucune image corrompue dans l'échantillon.
-- **36 doublons exacts** en 2 groupes : 34 copies d'une image quasi noire (validation) et 2 copies d'une même image (train). → à dédoublonner.
-- **Les images « feu » sont nettement plus sombres** (luminosité moyenne 59 contre 95) : risque que le classifieur apprenne
-  « sombre = feu ». → augmentations de luminosité et contraste, et contrôle sur images en niveaux de gris.
+| Copernicus \ dNBR | non brûlé | faible | modérée | forte |
+|---|---|---|---|---|
+| faible | 13 % | 26 % | 57 % | 4 % |
+| modérée | 12 % | 25 % | 51 % | 13 % |
+| forte | 3 % | 7 % | 51 % | 39 % |
 
-## 3. Décisions pour la phase 3
+- **Accord : 41 %** des pixels brûlés (30 % au premier passage). Les pixels brûlés que le dNBR classe « non brûlé » passent de 16 % à 6 %.
+- Le dNBR monte bien avec la classe Copernicus (médianes croissantes, figure de droite), mais les deux échelles ne se recouvrent pas. Copernicus note les **dégâts visibles**, tandis que le dNBR mesure le **changement spectral**.
 
-| # | Décision | Raison |
-|---|---|---|
-| 1 | Garder les 6 bandes communes ; CaBuAr : réflectance = (DN + offset) / 10 000, offset −1000 si baseline ≥ 04.00 | harmonisation |
-| 2 | Masque de validité = sans donnée + nuages + neige ; pixels exclus de la perte et de la surface | pas d'information sous les nuages |
-| 3 | **Pas** de filtre médian ni de correction des rayures par défaut ; testés seulement en ablation | aucun bruit capteur mesuré ; risque d'effacer les petits feux |
-| 4 | Écrêtage par bande aux percentiles 1 et 99 du jeu d'entraînement | longue queue claire de CaBuAr |
-| 5 | Normalisation z-score, statistiques du train uniquement | éviter la fuite |
-| 6 | Écarter **54 tuiles** (`outputs/reports/exclusions.csv`) : codes 3, 4, 7, 9, 12, 13, nuages > 20 %, décalage détecté ; test jamais filtré | labels peu fiables |
-| 7 | Découpage train / val / test **par groupe**, pas le découpage HLS officiel | fuite constatée |
-| 8 | Découpage en 256×256 pour créer des tuiles négatives ; perte Dice + Focal | déséquilibre, aucune tuile négative |
-| 9 | Résultats rapportés par source, par taille de zone et avec / sans code 11 | sources et masques hétérogènes |
-| 10 | Kaggle : dédoublonner, augmentations de luminosité | doublons, biais de luminosité |
+![Sévérité](img/eda/06_severite.jpg)
 
-Règles d'exclusion modifiables dans `configs/base.yaml` (section `quality`).
+---
+
+# B. Modèle B : photos (Fire Segmentation)
+
+## B.1 Vue d'ensemble
+
+| | |
+|---|---|
+| Photos | 1 348 : 1 146 train, 202 val (pas de test) |
+| Avec feu / sans feu | 1 098 / 250 |
+| Taille médiane | 286×184 pixels, la plus petite fait 168×108 ; **78 % font moins de 256×256** |
+| Part de flammes par photo (médiane) | 7,2 %, une zone par photo |
+
+![Statistiques photos](img/eda_photos/01_photos_statistiques.jpg)
+
+## B.2 Constats
+
+1. **Labels générés automatiquement et approximatifs.** Les masques viennent de YOLOv8 + SAM 2.1 (règle de couleur pour 219 photos), sans vérification humaine.
+   - En médiane, seulement 78 % d'un masque est de couleur flamme.
+   - 63 masques ont moins de 20 % de pixels de couleur flamme.
+   - En médiane, **49 % des pixels de couleur flamme sont hors du masque** : les flammes sont souvent coupées.
+   - L'indicateur de couleur reste approximatif, car il rate le cœur blanc des flammes.
+2. **Doublons et fuite.**
+   - 61 copies exactes : exclues.
+   - 66 groupes de photos quasi identiques (138 photos), dont **18 groupes répartis entre train et val**. Le score de validation serait donc surestimé.
+3. **Contenu éloigné du cas visé.**
+   - Il y a surtout des feux de maison, de voiture et de cuisine, avec beaucoup de filigranes de banques d'images, et peu de feux de végétation.
+   - 103 photos « sans feu » ont plus de 5 % de couleurs chaudes (intérieurs, couchers de soleil). Ce sont de bons négatifs difficiles.
+4. **Raccourci possible.** Les photos avec feu sont plus sombres (luminosité 94) que les photos sans feu (116). Un modèle pourrait apprendre « sombre = feu ».
+
+![Planche photos](img/eda_photos/02_planche_photos.jpg)
+![Photos suspectes](img/eda_photos/03_planche_suspects.jpg)
+
+## B.3 Verdict
+
+Cette source permet un **prototype**, pas un modèle fiable : les labels sont approximatifs, les images petites et peu représentatives des feux de forêt.
+
+**Recommandation** : demander l'accès à la **Corsican Fire Database** (Université de Corse). Elle contient des photos de feux de végétation, en visible et en proche infrarouge, avec des masques annotés à la main. Elle remplacerait cette source, ou au minimum servirait de test.
+
+---
+
+# Décisions pour la phase 3
+
+| # | Modèle | Décision | Raison |
+|---|---|---|---|
+| 1 | A | 6 bandes B02 B03 B04 B8A B11 B12, à 10 m (résolution native CEMS) | une seule source, plus besoin de rééchantillonner |
+| 2 | A | Masque de validité = sans donnée + nuages CloudSen12 ; pixels exclus de la perte et de la surface | pas d'information sous les nuages |
+| 3 | A | Pas de filtrage de bruit par défaut | aucun bruit mesuré, risque d'effacer les petites zones |
+| 4 | A | Découpage officiel CEMS (par activation) ; normalisation z-score avec les statistiques du train | pas de fuite constatée |
+| 5 | A | Exclure EMSR394 (24 % de nuages) ; ne jamais filtrer le test | `exclusions.csv` |
+| 6 | A | Tuiles 256×256 avec un recouvrement de 32 px ; perte Dice + Focal | zones de tailles très variables |
+| 7 | A | Le test a beaucoup moins de pixels brûlés (4 % contre 18 % en train) : seuil de décision choisi sur la val, pas sur le train | changement de distribution entre splits |
+| 8 | A | dNBR **corrigé par l'offset** (médiane du dNBR des pixels non brûlés de l'image, recommandation Key & Benson) avant d'appliquer les seuils | 32 images à dNBR élevé hors zone (saison, moissons) |
+| 9 | A | Sévérité : seuils dNBR à **recalibrer** sur la classe Copernicus (train), Key & Benson gardés comme référence | 41 % d'accord seulement avec les seuils fixes |
+| 10 | A | Les 6 images sans image avant feu servent à la segmentation, pas à la sévérité | pas de dNBR possible |
+| 11 | B | Exclure les 61 copies exactes ; regrouper les quasi-doublons avant de refaire un découpage train / val / test | fuite entre train et val |
+| 12 | B | Augmentations de luminosité et de contraste ; rapporter les résultats sur les photos sombres sans feu | raccourci luminosité |
+| 13 | B | Entraînement en 256×256 (pas 512) | 78 % des photos sont plus petites |
+| 14 | B | Remplacer ou compléter la source par la Corsican Fire Database dès que l'accès est obtenu | labels non vérifiés |
+
+Règles d'exclusion modifiables dans `configs/base.yaml` (sections `quality` et `photos`).

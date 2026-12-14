@@ -1,6 +1,7 @@
 # Firetrace (Sujet 18) — consignes pour Claude
 
-Détection, séparation, classification (sévérité dNBR) et mesure de surface de plusieurs zones de feu par image satellite. Code dans `src/firetrace/`,
+Deux modèles séparés. Modèle A (satellite, Wildfires-CEMS + images avant feu) : séparation, classification (sévérité
+dNBR) et mesure de surface de plusieurs zones brûlées par image. Modèle B (photos au sol) : segmentation des flammes. Code dans `src/firetrace/`,
 paramètres dans `configs/base.yaml`. Environnement : `.venv` (Python 3.11, uv). Réponses en français.
 
 ## graphify

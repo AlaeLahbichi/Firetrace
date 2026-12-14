@@ -10,22 +10,31 @@ paths:
   outputs: outputs
   mlflow_db: outputs/mlflow.db   # suivi MLflow (SQLite)
 
+# Modèle A : zones brûlées sur images satellite (une seule source : Wildfires-CEMS)
 data:
+  source: wildfires_cems
   sensor: sentinel2_l2a
-  bands: [B02, B03, B04, B8A, B11, B12]   # 6 bandes communes à CaBuAr et HLS
-  pixel_size_m: 20          # résolution de travail (CaBuAr = 20 m)
+  bands: [B02, B03, B04, B8A, B11, B12]
+  pixel_size_m: 10          # résolution native de CEMS (passer à 20 m diviserait les tuiles par 4)
   tile_size: 256
   tile_overlap: 32
   max_invalid_fraction: 0.60
-  split: {train: 0.70, val: 0.15, test: 0.15, group_by: fire_id}
+  split: official           # découpage officiel CEMS (aucune activation dans deux splits)
 
-# Contrôle qualité (phase 2) : tuiles écartées, voir docs/rapport_qualite.md
+# Modèle B : flammes sur photos prises au sol (une seule source : Fire Segmentation)
+photos:
+  source: fire_photos
+  image_size: 256  # 78 % des photos font moins de 256x256 (rapport_qualite.md B.1)
+  split: official           # train / val fournis ; test à créer par groupe d'images quasi identiques
+
+# Contrôle qualité (phase 2) : images écartées, voir docs/rapport_qualite.md
 quality:
-  exclude_cabuar_codes: [3, 4, 7, 9, 12, 13]  # décalé, faux, trop de nuages, neige sur le brûlé, hors données
-  max_cloud_pct: 20                           # nuages estimés sur la tuile
+  max_cloud_pct: 20                           # nuages (masque CloudSen12) sur l'image après feu
   max_invalid_pct: 60                         # pixels sans donnée
   shift_min_gain: 1.10                        # décalage masque/image détecté (1 à 4 px) si gain > 10 %
-  apply_to_test: false                        # le jeu de test officiel (ChaBuD) n'est jamais filtré
+  min_pre_clear_pct: 90                       # image avant feu : pixels clairs (SCL) sur l'image
+  apply_to_test: false                        # le jeu de test officiel CEMS n'est jamais filtré
+  photo_near_duplicate_bits: 4                # photos : distance de Hamming max entre empreintes (dHash 64 bits)
 
 # Objectifs chiffrés (validés le 13/12/2026)
 targets:

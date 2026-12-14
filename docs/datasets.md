@@ -1,74 +1,73 @@
 # Fiches des jeux de données (phase 1)
 
-Téléchargement : `python scripts/download_data.py hls cabuar kaggle` → `data/raw/<source>/`.
+Deux modèles séparés, une source par modèle (décision du 14/12/2026) :
 
-## 1. HLS Burn Scars — segmentation
+- **Modèle A**, image satellite : segmenter les zones brûlées, classer leur sévérité, mesurer leur surface.
+- **Modèle B**, photo prise au sol : segmenter les flammes.
 
-| | |
-|---|---|
-| Source | Hugging Face `ibm-nasa-geospatial/hls_burn_scars` (NASA / IBM) |
-| Licence | CC-BY-4.0 |
-| Taille | 2,65 Go (archive `.tar.gz`) |
-| Contenu | **804 scènes** 512×512, États-Unis, 2018–2021 ; découpage fourni : 2/3 entraînement, 1/3 validation |
-| Capteur / résolution | HLS v1.4 (Landsat-8 + Sentinel-2 harmonisés), **30 m** |
-| Bandes (ordre) | 1 B02 bleu · 2 B03 vert · 3 B04 rouge · 4 B8A PIR · 5 B11 SWIR1 · 6 B12 SWIR2 |
-| Valeurs image | **déjà en réflectance** |
-| Masque | `1` = brûlé · `0` = non brûlé · `-1` = donnée manquante → à exclure |
-| Répartition | 11 % brûlé, 88 % non brûlé, 1 % sans donnée |
-| Vérité terrain | périmètres MTBS (mtbs.gov) |
-| À savoir | scènes **triées à la main** (peu de nuages) ; cicatrice **centrée** dans la tuile ; un seul feu par scène en général |
-| Citation | Phillips et al., *HLS Foundation Burnscars Dataset*, 2023, doi:10.57967/hf/0956 |
+Les sources HLS Burn Scars, CaBuAr, Kaggle Wildfire et HLS Burn Intensity ont été supprimées. Elles étaient
+hétérogènes ou leurs labels n'étaient pas fiables ; voir l'historique git, commit f3c2d36.
 
-## 2. CaBuAr (California Burned Areas) — segmentation
+```bash
+python scripts/download_data.py cems photos   # 17 Go + 0,1 Go
+python scripts/download_cems_pre.py           # images avant feu (≈ 2 h, reprend si interrompu)
+python scripts/download_demo.py               # scène de démonstration Gironde
+```
+
+## 1. Modèle A : Wildfires-CEMS
 
 | | |
 |---|---|
-| Source | Hugging Face `DarthReca/california_burned_areas` |
-| Licence | CDLA-Permissive-2.0 |
-| Taille totale | 103,6 Go — **on ne prend que** `raw/patched/512x512.hdf5` (5,88 Go) et `raw/patched/chabud_test.h5` (0,67 Go) |
-| Contenu | **534 tuiles** 512×512 issues de **298 incendies** (2018-12 → 2022-01) ; image après le feu pour toutes, **image avant le feu pour 356** ; + jeu de test ChaBuD : **68 tuiles / 20 incendies**, toutes avec image avant |
-| Capteur / résolution | Sentinel-2 L2A, **20 m** (bandes ramenées à 20 m) |
-| Bandes | 12 bandes L2A, format **(512, 512, 12) canaux en dernier**, `uint16` : B01, B02, B03, B04, B05, B06, B07, B08, B8A, B09, B11, B12 → indices utiles **1, 2, 3, 8, 10, 11** |
-| Valeurs image | **DN bruts** (ex. 317 → 5 553) → réflectance en phase 3. Offset −1000 seulement si baseline ≥ N0400 (lisible dans `metadata.parquet`, colonne `name`) |
-| Masque | binaire (`uint16` dans 512x512, `bool` dans chabud_test) ; **médiane 0,9 % de pixels brûlés par tuile** → fort déséquilibre |
-| Structure HDF5 | `racine / <uid>_<n> / {post_fire, pre_fire, mask}` ; le fold (0–4) est un attribut |
-| Vérité terrain | périmètres CAL FIRE (Californie) |
-| À savoir | fichiers compressés BZip2 : **`import hdf5plugin` obligatoire** avant `h5py` ; seules les tuiles avec **au moins un pixel brûlé** sont fournies → les exemples négatifs viendront du découpage en 256×256 ; `uid` = identifiant de l'incendie → sert au découpage train/val/test |
-| Citation | Cambrin, Colomba, Garza, *CaBuAr: California burned areas dataset for delineation*, IEEE GRSM, 2023 |
+| Source | Hugging Face `links-ads/wildfires-cems` (CC-BY-4.0), article Arnaudo et al. 2023 |
+| Contenu | **433 images** Sentinel-2 L2A de 171 activations Copernicus EMS en Europe (2017-2023). Découpage officiel : 281 train, 53 val, 99 test ; une même activation n'apparaît jamais dans deux splits. |
+| Format | GeoTIFF EPSG:4326, environ 10 m, 12 bandes float32 en réflectance, 600 à 2 500 pixels de côté |
+| Masques | `DEL` : délimitation brûlé / non brûlé, dessinée par des analystes. `GRA` : dégâts 0-4 sur 301 images, convertis en faible / modérée / forte. `CM` : nuages, CloudSen12. |
+| Bandes gardées | B02, B03, B04, B8A, B11, B12 (`configs/base.yaml`) |
+| Volume | **11 820 tuiles 256×256** utilisables (moins de 60 % de pixels invalides) |
+| Lecteur | `iter_cems()` dans `src/firetrace/data/readers.py` |
 
-## 3. Wildfire Prediction — classification
+### Images avant feu (ajoutées par nous)
 
-| | |
-|---|---|
-| Source | Kaggle `abdelghaniaaba/wildfire-prediction-dataset` |
-| Taille | 1,45 Go |
-| Contenu | **42 850 images** 350×350 RVB : train 30 250 (15 750 feu / 14 500 non), valid 6 300, test 6 300 ; classes `wildfire` / `nowildfire` ; nom de fichier = coordonnées lon,lat (Canada) |
-| Accès | clé API dans `.env` (`KAGGLE_USERNAME`, `KAGGLE_KEY`) |
-| À savoir | images RVB sans géoréférencement ni masque → sert **uniquement** au classifieur feu / non-feu |
+CEMS ne fournit que l'image après le feu. Or le dNBR, qui sert à classer la sévérité, a besoin d'une image prise avant.
+`scripts/download_cems_pre.py` la cherche sur Microsoft Planetary Computer (collection `sentinel-2-l2a`) :
 
-## Bandes retenues pour la segmentation
+- **Recherche** : scènes des 120 jours précédents avec moins de 30 % de nuages.
+- **Choix de la scène** : sur la zone brûlée, on mesure le gain de NBR entre chaque scène et l'image après feu. On garde la plus récente des scènes claires dont le gain atteint 90 % du meilleur gain. Cette règle écarte les scènes prises pendant le feu.
+- **Lecture** : sur la grille exacte de l'image après feu.
+- **Fichiers produits** : `<id>_PRE.tif` (6 bandes en réflectance × 10 000, plus la bande SCL) et `<id>_PRE.json` (date, scènes, gain).
+- **Couverture** : images sans scène valable listées dans `pre_missing.csv`.
 
-Les 6 bandes communes aux deux sources : **B02, B03, B04, B8A, B11, B12** (`configs/base.yaml`).
-
-## 4. Scène de démonstration — Gironde 2022
+## 2. Modèle B : Fire Segmentation (photos)
 
 | | |
 |---|---|
-| Source | Microsoft Planetary Computer, collection `sentinel-2-l2a` (`python scripts/download_demo.py`) |
+| Source | Hugging Face `sreeharivp23/fire-segmentation-dataset`. Les photos viennent de CAIR Fire-Detection-Image-Dataset et de DeepQuestAI Fire-Smoke-Dataset ; licence mixte. |
+| Contenu | **1 348 photos** : 1 146 train, 202 val. 1 098 montrent du feu, 250 n'en montrent pas. |
+| Format | JPEG, taille médiane 286×184 ; 78 % des photos font moins de 256×256 |
+| Masques | Polygones YOLO-seg **générés automatiquement** (YOLOv8 + SAM 2.1 ; règle de couleur HSV pour 219 photos), **non vérifiés à la main** |
+| Lecteur | `iter_fire_photos()` dans `src/firetrace/data/readers.py` |
+| Limites | Labels approximatifs, petites images, surtout des feux de maison et de voiture, doublons. Voir [rapport_qualite.md](rapport_qualite.md) § B. |
+| Remplaçant visé | Corsican Fire Database (Université de Corse) : photos de feux de végétation annotées à la main. Accès sur demande (compte). |
+
+## 3. Scène de démonstration : Gironde 2022
+
+| | |
+|---|---|
+| Source | Microsoft Planetary Computer, `sentinel-2-l2a` (`python scripts/download_demo.py`) |
 | Zone | lon −1,30 → −0,40, lat 44,25 → 44,70 (tuile T30TXQ), 3 644 × 2 593 pixels à 20 m (≈ 73 × 52 km) |
-| Avant | 02/07/2022, 0,2 % de nuages |
-| Après | 20/09/2022, 0 % de nuages |
-| Bandes | B02 B03 B04 B8A B11 B12 + SCL (classes nuages), DN bruts, baseline 04.00 → offset −1000 |
-| Intérêt | **plusieurs zones brûlées sur une même image** (Landiras, deux lobes ; La Teste-de-Buch) ; pièges visibles en dNBR : berges de lacs, champs récoltés |
+| Dates | avant : 02/07/2022 (0,2 % de nuages) ; après : 20/09/2022 (0 %) |
+| Intérêt | **Plusieurs zones brûlées sur une même image** : Landiras (deux lobes) et La Teste-de-Buch. Pièges visibles en dNBR : berges de lacs, champs récoltés. |
 | Aperçu | ![Gironde 2022](img/demo_gironde_2022.png) |
 
 ## Récapitulatif
 
-| Source | Images | Usage | Résolution | Disque |
-|---|---|---|---|---|
-| HLS Burn Scars | 804 (540 train / 264 val) | segmentation | 30 m | 7,6 Go (dont archive 2,65 Go supprimable) |
-| CaBuAr | 534 + 68 test, 298 + 20 incendies | segmentation + sévérité (356 + 68 avec image avant) | 20 m | 6,1 Go |
-| Kaggle Wildfire | 42 850 | classification | — | 1,5 Go |
-| Démo Gironde | 2 scènes | application / démonstration | 20 m | 0,2 Go |
+| Modèle | Source | Images | Tuiles / photos utiles | Résolution | Disque |
+|---|---|---|---|---|---|
+| A | Wildfires-CEMS + images avant feu | 433 (171 activations) | 11 814 tuiles 256×256 | 10 m | 23 Go (dont ≈ 6 Go d'images avant feu) |
+| B | Fire Segmentation | 1 348 | 1 287 (sans les 61 copies exactes) | — | 0,1 Go |
+| démo | Gironde 2022 | 2 scènes | — | 20 m | 0,2 Go |
 
-Détail brut : [inventaire.md](inventaire.md) (généré par `scripts/inventory.py`).
+L'objectif de 20 000 images n'est plus atteint avec une seule source satellite : on a 11 814 tuiles sans recouvrement.
+Le choix assumé est un seul jeu homogène, annoté par des analystes, plutôt que plus de volume hétérogène.
+
+Détail brut : [inventaire.md](inventaire.md), généré par `scripts/inventory.py`.
