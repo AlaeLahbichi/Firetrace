@@ -1,15 +1,10 @@
-"""Lecteurs des deux sources du projet, une par modèle.
-
-Modèle A (satellite, zones brûlées) : Wildfires-CEMS + image avant feu (scripts/download_cems_pre.py).
+"""Lecteur de la source du projet : Wildfires-CEMS + image avant feu (scripts/download_cems_pre.py).
     id, source, fire_id, group, split, date, pixel_size_m,
     post     : (6, H, W) float32, réflectance 0-1, bandes B02 B03 B04 B8A B11 B12
     pre      : idem ou None (image avant feu, même grille)
     mask     : (H, W) int8 : 1 brûlé, 0 non brûlé, -1 sans donnée
     severity : (H, W) int8 0 non brûlé / 1 faible / 2 modérée / 3 forte, ou None
     cloud    : (H, W) int8 1 = nuage ou ombre (CloudSen12) ; pre_clear : 1 = pixel clair avant feu (SCL)
-
-Modèle B (photos terrain, flammes) : Fire Segmentation (Hugging Face).
-    id, source, split, image (H, W, 3) uint8 RGB, mask (H, W) uint8 1 = flamme, n_instances
 """
 
 from collections.abc import Iterator
@@ -32,7 +27,7 @@ GRA_TO_SEVERITY = np.array([0, 1, 2, 3, 3], dtype=np.int8)
 SCL_BAD = [0, 1, 3, 8, 9, 10, 11]  # sans donnée, saturé, ombre, nuages, cirrus, neige
 
 
-# ----------------------------------------------------------------------------- Modèle A : Wildfires-CEMS
+# ----------------------------------------------------------------------------- Wildfires-CEMS
 def _deg_to_m(transform, lat: float) -> float:
     """Taille moyenne d'un pixel en mètres pour une grille en degrés."""
     dx = abs(transform.a) * 111_320 * np.cos(np.radians(lat))
@@ -91,34 +86,3 @@ def iter_cems(splits: tuple[str, ...] = ("train", "val", "test"), with_pre: bool
                 "mask": mask, "severity": severity, "cloud": None if cm is None else (cm > 0).astype(np.int8),
             }
 
-
-# ----------------------------------------------------------------------------- Modèle B : photos de feu
-def _polygons_to_mask(label: Path, h: int, w: int) -> tuple[np.ndarray, int]:
-    """Étiquettes YOLO-seg (« classe x1 y1 x2 y2 ... » normalisés) -> masque binaire."""
-    import cv2
-
-    mask = np.zeros((h, w), np.uint8)
-    n = 0
-    if label.exists():
-        for line in label.read_text().split("\n"):
-            v = line.split()
-            if len(v) < 7:
-                continue
-            pts = np.array(v[1:], np.float32).reshape(-1, 2) * [w, h]
-            cv2.fillPoly(mask, [np.round(pts).astype(np.int32)], 1)
-            n += 1
-    return mask, n
-
-
-def iter_fire_photos(splits: tuple[str, ...] = ("train", "val")) -> Iterator[dict]:
-    from PIL import Image
-
-    root = RAW / "fire_photos"
-    for split in splits:
-        for img_path in sorted((root / "images" / split).iterdir()):
-            if img_path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".bmp", ".webp"}:
-                continue
-            image = np.asarray(Image.open(img_path).convert("RGB"))
-            mask, n = _polygons_to_mask(root / "labels" / split / f"{img_path.stem}.txt", *image.shape[:2])
-            yield {"id": img_path.stem, "source": "fire_photos", "split": split, "path": str(img_path),
-                   "image": image, "mask": mask, "n_instances": n}

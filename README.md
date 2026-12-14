@@ -5,8 +5,6 @@
 Firetrace segmente les zones brûlées sur des images Sentinel-2, isole chaque zone, lui attribue une sévérité
 (faible / modérée / forte, via le dNBR) et calcule sa surface en hectares avec un intervalle de confiance.
 
-Un second modèle, séparé, segmente les **flammes** sur des photos prises au sol (téléphone, feu en cours).
-
 *Sujet 18 : Image Segmentation & Object Area Measurement.*
 
 **Auteurs :** Alae Lahbichi, Haythame Benladoul
@@ -40,8 +38,8 @@ Sans uv : `python3.11 -m venv .venv && pip install -r requirements.txt -e .`
 ## Données (phase 1) : une source par modèle
 
 ```bash
-python scripts/download_data.py cems photos   # A : Wildfires-CEMS (18,4 Go en flux) ; B : photos de feu (0,1 Go)
-python scripts/download_cems_pre.py           # A : image Sentinel-2 avant feu de chaque image CEMS (~1 h)
+python scripts/download_data.py cems         # Wildfires-CEMS (18,4 Go en flux)
+python scripts/download_cems_pre.py           # image Sentinel-2 avant feu de chaque image CEMS (~2 h)
 python scripts/download_demo.py               # scènes Sentinel-2 Gironde 2022 (démonstration)
 python scripts/inventory.py                   # compte et vérifie les données
 ```
@@ -51,8 +49,7 @@ Fiches des sources : [docs/datasets.md](docs/datasets.md).
 ## Contrôle qualité (phase 2)
 
 ```bash
-python scripts/eda.py                         # modèle A : statistiques, figures, images écartées (~10 min)
-python scripts/eda_photos.py                  # modèle B : doublons, masques, figures (~10 s)
+python scripts/eda.py                         # statistiques, figures, images écartées (~10 min)
 ```
 
 Résultats et décisions : [docs/rapport_qualite.md](docs/rapport_qualite.md) ; notebook : `notebooks/01_exploration.ipynb` (noyau « Python (firetrace) »).
@@ -79,4 +76,4 @@ tests/            tests pytest
 2. Une branche par phase (`phase1-acquisition`, `phase3-pretraitement`...), fusionnée dans `main` quand la phase est terminée.
 3. Tout paramètre va dans `configs/`, pas en dur dans le code.
 4. Chaque entraînement est enregistré dans MLflow (paramètres, métriques, commit).
-5. Graine fixe (`seed: 42`) ; le découpage train/val/test se fait **par incendie** (activation CEMS) et, pour les photos, par groupe de photos quasi identiques.
+5. Graine fixe (`seed: 42`) ; le découpage train/val/test se fait **par incendie** (activation CEMS).

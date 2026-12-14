@@ -10,7 +10,7 @@ paths:
   outputs: outputs
   mlflow_db: outputs/mlflow.db   # suivi MLflow (SQLite)
 
-# Modèle A : zones brûlées sur images satellite (une seule source : Wildfires-CEMS)
+# Zones brûlées sur images satellite (une seule source : Wildfires-CEMS)
 data:
   source: wildfires_cems
   sensor: sentinel2_l2a
@@ -21,12 +21,6 @@ data:
   max_invalid_fraction: 0.60
   split: official           # découpage officiel CEMS (aucune activation dans deux splits)
 
-# Modèle B : flammes sur photos prises au sol (une seule source : Fire Segmentation)
-photos:
-  source: fire_photos
-  image_size: 256  # 78 % des photos font moins de 256x256 (rapport_qualite.md B.1)
-  split: official           # train / val fournis ; test à créer par groupe d'images quasi identiques
-
 # Contrôle qualité (phase 2) : images écartées, voir docs/rapport_qualite.md
 quality:
   max_cloud_pct: 20                           # nuages (masque CloudSen12) sur l'image après feu
@@ -34,7 +28,6 @@ quality:
   shift_min_gain: 1.10                        # décalage masque/image détecté (1 à 4 px) si gain > 10 %
   min_pre_clear_pct: 90                       # image avant feu : pixels clairs (SCL) sur l'image
   apply_to_test: false                        # le jeu de test officiel CEMS n'est jamais filtré
-  photo_near_duplicate_bits: 4                # photos : distance de Hamming max entre empreintes (dHash 64 bits)
 
 # Objectifs chiffrés (validés le 13/12/2026)
 targets:

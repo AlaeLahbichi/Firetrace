@@ -1,4 +1,4 @@
-"""Inventaire réel des deux sources téléchargées (modèle A : CEMS, modèle B : photos de feu).
+"""Inventaire réel de la source téléchargée (Wildfires-CEMS et images avant feu).
 
     python scripts/inventory.py
 
@@ -50,23 +50,6 @@ def inventory_cems() -> dict | None:
             "tiles_256": tiles}
 
 
-def inventory_photos() -> dict | None:
-    from PIL import Image
-
-    root = RAW / "fire_photos"
-    imgs = [p for p in (root / "images").rglob("*") if p.is_file()] if (root / "images").exists() else []
-    if not imgs:
-        return None
-    splits = Counter(p.parent.name for p in imgs)
-    labels = [root / "labels" / p.parent.name / f"{p.stem}.txt" for p in imgs]
-    with_fire = sum(1 for lab in labels if lab.exists() and lab.read_text().strip())
-    sizes = [Image.open(p).size for p in imgs]
-    return {"photos": len(imgs), "splits": dict(splits), "with_fire": with_fire, "without_fire": len(imgs) - with_fire,
-            "formats": dict(Counter(p.suffix.lower() for p in imgs)),
-            "median_size": [int(np.median([w for w, _ in sizes])), int(np.median([h for _, h in sizes]))],
-            "labels": "polygones YOLO-seg générés automatiquement (YOLOv8 + SAM 2.1 ; règle HSV pour 219 photos)"}
-
-
 def to_markdown(inv: dict) -> str:
     lines = ["# Inventaire réel des données", "", "_Généré par `scripts/inventory.py`._", ""]
     for name, data in inv.items():
@@ -76,11 +59,11 @@ def to_markdown(inv: dict) -> str:
 
 def main() -> None:
     inv = {}
-    for name, fn in [("Modèle A - Wildfires-CEMS", inventory_cems), ("Modèle B - Fire Segmentation (photos)", inventory_photos)]:
+    for name, fn in [("Wildfires-CEMS", inventory_cems)]:
         print(f"== {name}", flush=True)
         try:
             res = fn()
-        except Exception as exc:  # noqa: BLE001 - on signale sans bloquer l'autre source
+        except Exception as exc:  # noqa: BLE001 - on signale l'erreur dans l'inventaire
             res = {"erreur": repr(exc)}
         inv[name] = res if res is not None else "non téléchargé"
         print(json.dumps(inv[name], indent=2, ensure_ascii=False), flush=True)

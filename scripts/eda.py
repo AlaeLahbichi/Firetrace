@@ -1,4 +1,4 @@
-"""Phase 2, modèle A : exploration et contrôle qualité de Wildfires-CEMS (aucune image n'est modifiée).
+"""Phase 2 : exploration et contrôle qualité de Wildfires-CEMS (aucune image n'est modifiée).
 
     python scripts/eda.py
 

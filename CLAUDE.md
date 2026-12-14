@@ -1,7 +1,7 @@
 # Firetrace (Sujet 18) — consignes pour Claude
 
-Deux modèles séparés. Modèle A (satellite, Wildfires-CEMS + images avant feu) : séparation, classification (sévérité
-dNBR) et mesure de surface de plusieurs zones brûlées par image. Modèle B (photos au sol) : segmentation des flammes. Code dans `src/firetrace/`,
+Segmentation, séparation, classification (sévérité dNBR) et mesure de surface de plusieurs zones brûlées par image
+satellite (source unique : Wildfires-CEMS + images avant feu). Code dans `src/firetrace/`,
 paramètres dans `configs/base.yaml`. Environnement : `.venv` (Python 3.11, uv). Réponses en français.
 
 ## graphify

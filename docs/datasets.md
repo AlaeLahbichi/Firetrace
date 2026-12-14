@@ -1,20 +1,19 @@
 # Fiches des jeux de données (phase 1)
 
-Deux modèles séparés, une source par modèle (décision du 14/12/2026) :
-
-- **Modèle A**, image satellite : segmenter les zones brûlées, classer leur sévérité, mesurer leur surface.
-- **Modèle B**, photo prise au sol : segmenter les flammes.
+Une seule source, satellite : **Wildfires-CEMS**, complétée par une image avant feu pour chaque image (décision du
+14/12/2026). Un modèle sur photos prises au sol a été essayé puis abandonné (labels générés automatiquement, petites
+images, doublons).
 
 Les sources HLS Burn Scars, CaBuAr, Kaggle Wildfire et HLS Burn Intensity ont été supprimées. Elles étaient
 hétérogènes ou leurs labels n'étaient pas fiables ; voir l'historique git, commit f3c2d36.
 
 ```bash
-python scripts/download_data.py cems photos   # 17 Go + 0,1 Go
+python scripts/download_data.py cems         # 17 Go
 python scripts/download_cems_pre.py           # images avant feu (≈ 2 h, reprend si interrompu)
 python scripts/download_demo.py               # scène de démonstration Gironde
 ```
 
-## 1. Modèle A : Wildfires-CEMS
+## 1. Wildfires-CEMS
 
 | | |
 |---|---|
@@ -37,19 +36,7 @@ CEMS ne fournit que l'image après le feu. Or le dNBR, qui sert à classer la s�
 - **Fichiers produits** : `<id>_PRE.tif` (6 bandes en réflectance × 10 000, plus la bande SCL) et `<id>_PRE.json` (date, scènes, gain).
 - **Couverture** : images sans scène valable listées dans `pre_missing.csv`.
 
-## 2. Modèle B : Fire Segmentation (photos)
-
-| | |
-|---|---|
-| Source | Hugging Face `sreeharivp23/fire-segmentation-dataset`. Les photos viennent de CAIR Fire-Detection-Image-Dataset et de DeepQuestAI Fire-Smoke-Dataset ; licence mixte. |
-| Contenu | **1 348 photos** : 1 146 train, 202 val. 1 098 montrent du feu, 250 n'en montrent pas. |
-| Format | JPEG, taille médiane 286×184 ; 78 % des photos font moins de 256×256 |
-| Masques | Polygones YOLO-seg **générés automatiquement** (YOLOv8 + SAM 2.1 ; règle de couleur HSV pour 219 photos), **non vérifiés à la main** |
-| Lecteur | `iter_fire_photos()` dans `src/firetrace/data/readers.py` |
-| Limites | Labels approximatifs, petites images, surtout des feux de maison et de voiture, doublons. Voir [rapport_qualite.md](rapport_qualite.md) § B. |
-| Remplaçant visé | Corsican Fire Database (Université de Corse) : photos de feux de végétation annotées à la main. Accès sur demande (compte). |
-
-## 3. Scène de démonstration : Gironde 2022
+## 2. Scène de démonstration : Gironde 2022
 
 | | |
 |---|---|
@@ -61,13 +48,12 @@ CEMS ne fournit que l'image après le feu. Or le dNBR, qui sert à classer la s�
 
 ## Récapitulatif
 
-| Modèle | Source | Images | Tuiles / photos utiles | Résolution | Disque |
-|---|---|---|---|---|---|
-| A | Wildfires-CEMS + images avant feu | 433 (171 activations) | 11 814 tuiles 256×256 | 10 m | 23 Go (dont ≈ 6 Go d'images avant feu) |
-| B | Fire Segmentation | 1 348 | 1 287 (sans les 61 copies exactes) | — | 0,1 Go |
-| démo | Gironde 2022 | 2 scènes | — | 20 m | 0,2 Go |
+| Source | Images | Tuiles utiles | Résolution | Disque |
+|---|---|---|---|---|
+| Wildfires-CEMS + images avant feu | 433 (171 activations) | 11 814 tuiles 256×256 | 10 m | 23 Go (dont ≈ 6 Go d'images avant feu) |
+| Démo Gironde 2022 | 2 scènes | — | 20 m | 0,2 Go |
 
-L'objectif de 20 000 images n'est plus atteint avec une seule source satellite : on a 11 814 tuiles sans recouvrement.
+L'objectif de 20 000 images n'est plus atteint avec une seule source : on a 11 814 tuiles sans recouvrement.
 Le choix assumé est un seul jeu homogène, annoté par des analystes, plutôt que plus de volume hétérogène.
 
 Détail brut : [inventaire.md](inventaire.md), généré par `scripts/inventory.py`.

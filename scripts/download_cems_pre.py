@@ -1,4 +1,4 @@
-"""Modèle A : image Sentinel-2 AVANT le feu pour chaque image Wildfires-CEMS (indispensable au dNBR).
+"""Image Sentinel-2 AVANT le feu pour chaque image Wildfires-CEMS (indispensable au dNBR).
 
     python scripts/download_cems_pre.py            # toutes les images (reprend là où il s'est arrêté)
     python scripts/download_cems_pre.py --limit 3  # essai
